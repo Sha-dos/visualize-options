@@ -28,10 +28,19 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
+type LegGreeks = {
+  delta: number
+  gamma: number
+  theta: number
+  vega: number
+  rho: number
+}
+
 type LegConfig = {
   strike: number
   premium: number
   quantity: number
+  greeks?: LegGreeks
 }
 
 function fmt(n: number, decimals = 2) {
@@ -97,6 +106,14 @@ function PnlTooltip({
   )
 }
 
+const GREEK_FIELDS: { key: keyof LegGreeks; label: string; step: number }[] = [
+  { key: "delta", label: "Δ Delta", step: 0.001 },
+  { key: "gamma", label: "Γ Gamma", step: 0.001 },
+  { key: "theta", label: "Θ Theta", step: 0.01 },
+  { key: "vega", label: "ν Vega", step: 0.001 },
+  { key: "rho", label: "ρ Rho", step: 0.001 },
+]
+
 function LegRow({
   index,
   leg,
@@ -108,6 +125,13 @@ function LegRow({
   config: LegConfig
   onChange: (c: LegConfig) => void
 }) {
+  const [showGreeks, setShowGreeks] = useState(false)
+
+  function updateGreek(key: keyof LegGreeks, value: number) {
+    const prev = config.greeks ?? { delta: 0, gamma: 0, theta: 0, vega: 0, rho: 0 }
+    onChange({ ...config, greeks: { ...prev, [key]: value } })
+  }
+
   return (
     <div className="space-y-2 rounded-lg border bg-card p-3">
       <div className="flex items-center gap-2">
@@ -118,6 +142,13 @@ function LegRow({
         >
           {leg.side} {leg.type}
         </Badge>
+        <button
+          type="button"
+          onClick={() => setShowGreeks((v) => !v)}
+          className="ml-auto text-[10px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+        >
+          {showGreeks ? "Hide Greeks" : "Add Greeks"}
+        </button>
       </div>
       <div className="grid grid-cols-3 gap-2">
         <div className="space-y-1">
@@ -154,8 +185,45 @@ function LegRow({
           />
         </div>
       </div>
+      {showGreeks && (
+        <div className="grid grid-cols-5 gap-1.5 border-t pt-2">
+          {GREEK_FIELDS.map(({ key, label, step }) => (
+            <div key={key} className="space-y-1">
+              <Label className="text-[10px] text-muted-foreground">{label}</Label>
+              <Input
+                type="number"
+                value={config.greeks?.[key] ?? 0}
+                step={step}
+                onChange={(e) => updateGreek(key, Number(e.target.value))}
+                className="h-7 text-xs"
+              />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
+}
+
+function computeNetGreeks(
+  strategyLegs: Strategy["legs"],
+  configs: LegConfig[],
+): LegGreeks | null {
+  const hasAny = configs.some((c) => c.greeks)
+  if (!hasAny) return null
+  const net: LegGreeks = { delta: 0, gamma: 0, theta: 0, vega: 0, rho: 0 }
+  for (let i = 0; i < strategyLegs.length; i++) {
+    const g = configs[i]?.greeks
+    if (!g) continue
+    const sign = strategyLegs[i].side === "long" ? 1 : -1
+    const qty = configs[i]?.quantity ?? 1
+    net.delta += g.delta * sign * qty
+    net.gamma += g.gamma * sign * qty
+    net.theta += g.theta * sign * qty
+    net.vega += g.vega * sign * qty
+    net.rho += g.rho * sign * qty
+  }
+  return net
 }
 
 export function PnlView() {
@@ -196,6 +264,7 @@ export function PnlView() {
 
   const curve = useMemo(() => computePnlCurve(legs, underlying), [legs, underlying])
   const stats = useMemo(() => computePnlStats(curve, legs), [curve, legs])
+  const netGreeks = useMemo(() => computeNetGreeks(strategy.legs, legConfigs), [strategy.legs, legConfigs])
 
   const groups = useMemo(() => groupStrategies(), [])
 
@@ -290,6 +359,29 @@ export function PnlView() {
               positive={stats.netPremium >= 0}
             />
           </div>
+
+          {/* Net Greeks */}
+          {netGreeks && (
+            <div className="grid grid-cols-5 gap-3">
+              {GREEK_FIELDS.map(({ key, label }) => (
+                <Card key={key} className="px-4 py-3">
+                  <div className="text-[11px] text-muted-foreground">{label}</div>
+                  <div
+                    className={cn(
+                      "mt-0.5 text-sm font-semibold tabular-nums",
+                      netGreeks[key] > 0
+                        ? "text-emerald-500"
+                        : netGreeks[key] < 0
+                          ? "text-red-500"
+                          : "text-foreground",
+                    )}
+                  >
+                    {netGreeks[key] >= 0 ? "+" : ""}{netGreeks[key].toFixed(4)}
+                  </div>
+                </Card>
+              ))}
+            </div>
+          )}
 
           {/* Chart */}
           <Card className="flex-1 p-4">

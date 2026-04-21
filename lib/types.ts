@@ -16,6 +16,7 @@ export type OptionLeg = {
   quantity: number
   /** Underlying spot price at time of entry */
   underlyingPrice: number
+  greeks?: Greeks
 }
 
 // ─── Greeks ──────────────────────────────────────────────────────────────────
