@@ -310,7 +310,7 @@ export const STRATEGIES: Strategy[] = [
   {
     id: "risk-reversal",
     name: "Risk Reversal",
-    category: "single-leg",
+    category: "complex",
     description: "Sell an OTM put and buy an OTM call (or vice versa). Simulates a leveraged directional position.",
     legs: [
       { type: "put", side: "short" },

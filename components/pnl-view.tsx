@@ -75,16 +75,58 @@ function groupStrategies() {
   return groups
 }
 
-// Each leg gets a progressively higher strike and lower premium (farther OTM = cheaper).
-const DEFAULT_STRIKE_OFFSETS = [0.05, 0.10, 0.15, 0.20]
-const DEFAULT_PREMIUMS = [5.0, 3.0, 1.5, 0.75]
+type LegDefault = { offset: number; premium: number }
+
+// Per-strategy defaults: offset is signed relative to underlying (+ = above, - = below).
+// Put legs use negative offsets so strikes default below the underlying (OTM for puts).
+const STRATEGY_LEG_DEFAULTS: Record<string, LegDefault[]> = {
+  "long-call":         [{ offset:  0.05, premium: 5.0 }],
+  "long-put":          [{ offset: -0.05, premium: 5.0 }],
+  "short-call":        [{ offset:  0.05, premium: 5.0 }],
+  "short-put":         [{ offset: -0.05, premium: 5.0 }],
+  "covered-call":      [{ offset:  0.05, premium: 3.0 }],
+  "protective-put":    [{ offset: -0.05, premium: 3.0 }],
+  // Vertical spreads — buy the leg closest to ATM, sell the farther OTM leg
+  "bull-call-spread":  [{ offset:  0.02, premium: 5.0 }, { offset:  0.07, premium: 2.5 }],
+  "bear-put-spread":   [{ offset: -0.02, premium: 5.0 }, { offset: -0.07, premium: 2.5 }],
+  "bull-put-spread":   [{ offset: -0.02, premium: 5.0 }, { offset: -0.07, premium: 2.5 }],
+  "bear-call-spread":  [{ offset:  0.02, premium: 5.0 }, { offset:  0.07, premium: 2.5 }],
+  // Straddles — both legs at same ATM strike
+  "long-straddle":     [{ offset:  0.00, premium: 5.0 }, { offset:  0.00, premium: 5.0 }],
+  "short-straddle":    [{ offset:  0.00, premium: 5.0 }, { offset:  0.00, premium: 5.0 }],
+  // Strangles — symmetric OTM call and put
+  "long-strangle":     [{ offset:  0.05, premium: 3.0 }, { offset: -0.05, premium: 3.0 }],
+  "short-strangle":    [{ offset:  0.05, premium: 3.0 }, { offset: -0.05, premium: 3.0 }],
+  // Iron condor [long put, short put, short call, long call] — wings outside, body inside
+  "iron-condor":       [{ offset: -0.10, premium: 1.5 }, { offset: -0.05, premium: 3.0 }, { offset:  0.05, premium: 3.0 }, { offset:  0.10, premium: 1.5 }],
+  // Iron butterfly [long put, short put, short call, long call] — body ATM, wings OTM
+  "iron-butterfly":    [{ offset: -0.10, premium: 1.5 }, { offset:  0.00, premium: 7.0 }, { offset:  0.00, premium: 7.0 }, { offset:  0.10, premium: 1.5 }],
+  // Long butterfly [long call, short call, short call, long call] — equal wings around ATM body
+  "long-butterfly":    [{ offset: -0.05, premium: 3.0 }, { offset:  0.00, premium: 5.0 }, { offset:  0.00, premium: 5.0 }, { offset:  0.05, premium: 3.0 }],
+  // Calendar/diagonal — short near-term, long far-term (same/different strike)
+  "calendar-spread":   [{ offset:  0.02, premium: 3.0 }, { offset:  0.02, premium: 5.0 }],
+  "diagonal-spread":   [{ offset:  0.05, premium: 3.0 }, { offset:  0.02, premium: 5.0 }],
+  // Synthetic / combo strategies
+  "risk-reversal":     [{ offset: -0.05, premium: 3.0 }, { offset:  0.05, premium: 3.0 }],
+  "collar":            [{ offset: -0.05, premium: 3.0 }, { offset:  0.05, premium: 3.0 }],
+  "cash-secured-put":  [{ offset: -0.05, premium: 5.0 }],
+  // Ratio spreads — buy 1, sell 2 at same higher/lower strike
+  "ratio-call-spread": [{ offset:  0.02, premium: 6.0 }, { offset:  0.07, premium: 3.0 }, { offset:  0.07, premium: 3.0 }],
+  "ratio-put-spread":  [{ offset: -0.02, premium: 6.0 }, { offset: -0.07, premium: 3.0 }, { offset: -0.07, premium: 3.0 }],
+  "jade-lizard":       [{ offset: -0.05, premium: 4.0 }, { offset:  0.05, premium: 3.0 }, { offset:  0.08, premium: 1.5 }],
+  "broken-wing-butterfly": [{ offset: -0.05, premium: 3.0 }, { offset:  0.00, premium: 5.0 }, { offset:  0.00, premium: 5.0 }, { offset:  0.08, premium: 2.0 }],
+}
 
 function defaultLegs(strategy: Strategy, underlying: number): LegConfig[] {
-  return strategy.legs.map((_, i) => ({
-    strike: Math.round(underlying * (1 + (DEFAULT_STRIKE_OFFSETS[i] ?? 0.05 + i * 0.05))),
-    premium: DEFAULT_PREMIUMS[i] ?? 0.5,
-    quantity: 1,
-  }))
+  const defs = STRATEGY_LEG_DEFAULTS[strategy.id]
+  return strategy.legs.map((_, i) => {
+    const def = defs?.[i]
+    return {
+      strike: Math.round(underlying * (1 + (def?.offset ?? 0.05 * (i + 1)))),
+      premium: def?.premium ?? 0.5,
+      quantity: 1,
+    }
+  })
 }
 
 function PnlTooltip({
